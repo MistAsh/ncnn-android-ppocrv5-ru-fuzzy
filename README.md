@@ -1,4 +1,4 @@
-# ncnn-android-ppocrv5
+# ncnn-android-ppocrv5-ru-fuzzy
 
 This project is based on the great work of nihui in the [ncnn-android-ppocrv5](https://github.com/nihui/ncnn-android-ppocrv5) repository. Many thanks to him for providing this excellent starting point.
 
