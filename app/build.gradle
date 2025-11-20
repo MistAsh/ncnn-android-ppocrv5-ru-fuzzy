@@ -28,6 +28,7 @@ android {
 
     dependencies {
         implementation 'com.android.support:support-v4:24.0.0'
+        implementation 'info.debatty:java-string-similarity:2.0.0'
     }
 
     packaging {
