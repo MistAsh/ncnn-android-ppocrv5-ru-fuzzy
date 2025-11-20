@@ -1,14 +1,14 @@
 # ncnn-android-ppocrv5
 
+This project is based on the great work of nihui in the [ncnn-android-ppocrv5](https://github.com/nihui/ncnn-android-ppocrv5) repository. Many thanks to him for providing this excellent starting point.
+
+This is a sample Android project that demonstrates text recognition (OCR) from a captured camera image. It utilizes the [ncnn](https://github.com/Tencent/ncnn) deep learning framework and [OpenCV](https://github.com/nihui/opencv-mobile). The application displays a camera preview, and upon a button press, it captures the current frame and performs OCR on it.
+
+The key modification in this version is the replacement of the original Chinese text recognition model with a model trained for **Cyrillic** characters. The recognition model used is [cyrillic_PP-OCRv5_mobile_rec from Hugging Face](https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec), converted to the ncnn format.
+
+After recognizing the text, the application performs a fuzzy string matching search against a local SQLite database of department names. This matching is powered by the Jaro-Winkler similarity algorithm to robustly handle minor OCR inaccuracies. If a sufficiently strong match is found, the application displays detailed information about the corresponding department and its staff.
+
 ![download](https://img.shields.io/github/downloads/nihui/ncnn-android-ppocrv5/total.svg)
-
-PPOCRv5
-
-This is a sample ncnn android project, it depends on ncnn library and opencv
-
-https://github.com/Tencent/ncnn
-
-https://github.com/nihui/opencv-mobile
 
 ## android apk file download
 https://github.com/nihui/ncnn-android-ppocrv5/releases/latest
@@ -41,6 +41,8 @@ https://github.com/nihui/opencv-mobile
 ![](screenshot1.jpg)
 
 ## guidelines for converting PPOCRv5 models
+
+(Note: The project already includes a Cyrillic model. These are the original instructions for converting your own model.)
 
 1. install paddleocr
 ```shell
