@@ -1,28 +1,38 @@
-// Tencent is pleased to support the open source community by making ncnn available.
-//
-// Copyright (C) 2025 THL A29 Limited, a Tencent company. All rights reserved.
-//
-// Licensed under the BSD 3-Clause License (the "License"); you may not use this file except
-// in compliance with the License. You may obtain a copy of the License at
-//
-// https://opensource.org/licenses/BSD-3-Clause
-//
-// Unless required by applicable law or agreed to in writing, software distributed
-// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
-// CONDITIONS OF ANY KIND, either express or implied. See the License for the
-// specific language governing permissions and limitations under the License.
-
 package com.tencent.ppocrv5ncnn;
 
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
 import android.view.Surface;
+import java.util.Arrays;
+import java.util.Comparator;
 
 public class PPOCRv5Ncnn
 {
     public native boolean loadModel(AssetManager mgr, int modelid, int sizeid, int cpugpu);
+    public native OcrResult[] detectNative(Bitmap bitmap);
     public native boolean openCamera(int facing);
     public native boolean closeCamera();
     public native boolean setOutputWindow(Surface surface);
+
+    public OcrResult[] detect(Bitmap bitmap) {
+        OcrResult[] results = detectNative(bitmap);
+        if (results == null) {
+            return null;
+        }
+        Arrays.sort(results, new Comparator<OcrResult>() {
+            @Override
+            public int compare(OcrResult o1, OcrResult o2) {
+                if (o1.box1y < o2.box1y) {
+                    return -1;
+                }
+                if (o1.box1y > o2.box1y) {
+                    return 1;
+                }
+                return Integer.compare(o1.box1x, o2.box1x);
+            }
+        });
+        return results;
+    }
 
     static {
         System.loadLibrary("ppocrv5ncnn");

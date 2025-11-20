@@ -27,11 +27,13 @@
 #include <benchmark.h>
 
 #include "ppocrv5.h"
+#include "ppocrv5_dict.h"
 
 #include "ndkcamera.h"
 
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
+#include <android/bitmap.h>
 
 #if __ARM_NEON
 #include <arm_neon.h>
@@ -56,60 +58,6 @@ static int draw_unsupported(cv::Mat& rgb)
     return 0;
 }
 
-static int draw_fps(cv::Mat& rgb)
-{
-    // resolve moving average
-    float avg_fps = 0.f;
-    {
-        static double t0 = 0.f;
-        static float fps_history[10] = {0.f};
-
-        double t1 = ncnn::get_current_time();
-        if (t0 == 0.f)
-        {
-            t0 = t1;
-            return 0;
-        }
-
-        float fps = 1000.f / (t1 - t0);
-        t0 = t1;
-
-        for (int i = 9; i >= 1; i--)
-        {
-            fps_history[i] = fps_history[i - 1];
-        }
-        fps_history[0] = fps;
-
-        if (fps_history[9] == 0.f)
-        {
-            return 0;
-        }
-
-        for (int i = 0; i < 10; i++)
-        {
-            avg_fps += fps_history[i];
-        }
-        avg_fps /= 10.f;
-    }
-
-    char text[32];
-    sprintf(text, "FPS=%.2f", avg_fps);
-
-    int baseLine = 0;
-    cv::Size label_size = cv::getTextSize(text, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, &baseLine);
-
-    int y = 0;
-    int x = rgb.cols - label_size.width;
-
-    cv::rectangle(rgb, cv::Rect(cv::Point(x, y), cv::Size(label_size.width, label_size.height + baseLine)),
-                    cv::Scalar(255, 255, 255), -1);
-
-    cv::putText(rgb, text, cv::Point(x, y + label_size.height),
-                cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 0, 0));
-
-    return 0;
-}
-
 static PPOCRv5* g_ppocrv5 = 0;
 static ncnn::Mutex lock;
 
@@ -127,18 +75,13 @@ void MyNdkCamera::on_image_render(cv::Mat& rgb) const
 
         if (g_ppocrv5)
         {
-            std::vector<Object> objects;
-            g_ppocrv5->detect_and_recognize(rgb, objects);
-
-            g_ppocrv5->draw(rgb, objects);
+            // ocr is on-demand, and scanner frame is drawn on Java side
         }
         else
         {
             draw_unsupported(rgb);
         }
     }
-
-    draw_fps(rgb);
 }
 
 static MyNdkCamera* g_camera = 0;
@@ -247,6 +190,79 @@ JNIEXPORT jboolean JNICALL Java_com_tencent_ppocrv5ncnn_PPOCRv5Ncnn_loadModel(JN
 
     return JNI_TRUE;
 }
+
+// public native OcrResult[] detect(Bitmap bitmap);
+JNIEXPORT jobjectArray JNICALL Java_com_tencent_ppocrv5ncnn_PPOCRv5Ncnn_detectNative(JNIEnv* env, jobject thiz, jobject bitmap)
+{
+    ncnn::MutexLockGuard g(lock);
+    if (!g_ppocrv5)
+    {
+        return NULL;
+    }
+
+    AndroidBitmapInfo info;
+    AndroidBitmap_getInfo(env, bitmap, &info);
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888)
+        return NULL;
+
+    void* indata;
+    AndroidBitmap_lockPixels(env, bitmap, &indata);
+
+    cv::Mat rgb(info.height, info.width, CV_8UC4, indata);
+    cv::Mat bgr;
+    cv::cvtColor(rgb, bgr, cv::COLOR_RGBA2BGR);
+
+    AndroidBitmap_unlockPixels(env, bitmap);
+
+    std::vector<Object> objects;
+    g_ppocrv5->detect_and_recognize(bgr, objects);
+
+    jclass ocrResultClass = env->FindClass("com/tencent/ppocrv5ncnn/OcrResult");
+    jmethodID ocrResultConstructor = env->GetMethodID(ocrResultClass, "<init>", "()V");
+    jfieldID textViewField = env->GetFieldID(ocrResultClass, "text", "Ljava/lang/String;");
+    jfieldID box1xField = env->GetFieldID(ocrResultClass, "box1x", "I");
+    jfieldID box1yField = env->GetFieldID(ocrResultClass, "box1y", "I");
+    jfieldID box2xField = env->GetFieldID(ocrResultClass, "box2x", "I");
+    jfieldID box2yField = env->GetFieldID(ocrResultClass, "box2y", "I");
+    jfieldID box3xField = env->GetFieldID(ocrResultClass, "box3x", "I");
+    jfieldID box3yField = env->GetFieldID(ocrResultClass, "box3y", "I");
+    jfieldID box4xField = env->GetFieldID(ocrResultClass, "box4x", "I");
+    jfieldID box4yField = env->GetFieldID(ocrResultClass, "box4y", "I");
+
+
+    jobjectArray ocrResults = env->NewObjectArray(objects.size(), ocrResultClass, NULL);
+
+    for(size_t i = 0; i < objects.size(); i++)
+    {
+        jobject jOcrResult = env->NewObject(ocrResultClass, ocrResultConstructor);
+        std::string text;
+        for (const auto& character : objects[i].text)
+        {
+            if (character.id >= 0 && character.id < character_dict_size)
+            {
+                text += character_dict[character.id];
+            }
+        }
+        env->SetObjectField(jOcrResult, textViewField, env->NewStringUTF(text.c_str()));
+
+        cv::Point2f pts[4];
+        objects[i].rrect.points(pts);
+
+        env->SetIntField(jOcrResult, box1xField, (int)pts[0].x);
+        env->SetIntField(jOcrResult, box1yField, (int)pts[0].y);
+        env->SetIntField(jOcrResult, box2xField, (int)pts[1].x);
+        env->SetIntField(jOcrResult, box2yField, (int)pts[1].y);
+        env->SetIntField(jOcrResult, box3xField, (int)pts[2].x);
+        env->SetIntField(jOcrResult, box3yField, (int)pts[2].y);
+        env->SetIntField(jOcrResult, box4xField, (int)pts[3].x);
+        env->SetIntField(jOcrResult, box4yField, (int)pts[3].y);
+
+        env->SetObjectArrayElement(ocrResults, i, jOcrResult);
+    }
+
+    return ocrResults;
+}
+
 
 // public native boolean openCamera(int facing);
 JNIEXPORT jboolean JNICALL Java_com_tencent_ppocrv5ncnn_PPOCRv5Ncnn_openCamera(JNIEnv* env, jobject thiz, jint facing)

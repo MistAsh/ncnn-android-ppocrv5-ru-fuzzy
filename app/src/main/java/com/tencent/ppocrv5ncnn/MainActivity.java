@@ -1,180 +1,159 @@
-// Tencent is pleased to support the open source community by making ncnn available.
-//
-// Copyright (C) 2025 THL A29 Limited, a Tencent company. All rights reserved.
-//
-// Licensed under the BSD 3-Clause License (the "License"); you may not use this file except
-// in compliance with the License. You may obtain a copy of the License at
-//
-// https://opensource.org/licenses/BSD-3-Clause
-//
-// Unless required by applicable law or agreed to in writing, software distributed
-// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
-// CONDITIONS OF ANY KIND, either express or implied. See the License for the
-// specific language governing permissions and limitations under the License.
-
 package com.tencent.ppocrv5ncnn;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
 import android.util.Log;
-import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.AdapterView;
 import android.widget.Button;
-import android.widget.Spinner;
-
 import android.support.v4.app.ActivityCompat;
 import android.support.v4.content.ContextCompat;
 
-public class MainActivity extends Activity implements SurfaceHolder.Callback
-{
+import com.tencent.ppocrv5ncnn.db.DatabaseHelper;
+import com.tencent.ppocrv5ncnn.db.DbManager;
+import com.tencent.ppocrv5ncnn.db.Department;
+
+import java.io.IOException;
+import java.util.List;
+
+public class MainActivity extends Activity implements SurfaceHolder.Callback {
     public static final int REQUEST_CAMERA = 100;
+    private static final String TAG = "MainActivity";
 
     private PPOCRv5Ncnn ppocrv5ncnn = new PPOCRv5Ncnn();
-    private int facing = 0;
-
-    private Spinner spinnerModel;
-    private Spinner spinnerSize;
-    private Spinner spinnerCPUGPU;
-    private int current_model = 0;
-    private int current_size = 0;
-    private int current_cpugpu = 0;
+    private int facing = 1; // Start with the rear camera
 
     private SurfaceView cameraView;
+    private ScannerOverlay scannerOverlay;
+    private DbManager dbManager;
 
-    /** Called when the activity is first created. */
     @Override
-    public void onCreate(Bundle savedInstanceState)
-    {
+    public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.main);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         cameraView = (SurfaceView) findViewById(R.id.cameraview);
+        scannerOverlay = (ScannerOverlay) findViewById(R.id.scanner_overlay);
 
         cameraView.getHolder().setFormat(PixelFormat.RGBA_8888);
         cameraView.getHolder().addCallback(this);
 
-        Button buttonSwitchCamera = (Button) findViewById(R.id.buttonSwitchCamera);
-        buttonSwitchCamera.setOnClickListener(new View.OnClickListener() {
+        DatabaseHelper dbHelper = new DatabaseHelper(this);
+        try {
+            dbHelper.createDataBase();
+        } catch (IOException ioe) {
+            throw new Error("Unable to create database");
+        }
+        dbManager = new DbManager(this);
+
+        Button buttonRecognize = (Button) findViewById(R.id.buttonRecognize);
+        buttonRecognize.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void onClick(View arg0) {
-
-                int new_facing = 1 - facing;
-
-                ppocrv5ncnn.closeCamera();
-
-                ppocrv5ncnn.openCamera(new_facing);
-
-                facing = new_facing;
-            }
-        });
-
-        spinnerModel = (Spinner) findViewById(R.id.spinnerModel);
-        spinnerModel.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> arg0, View arg1, int position, long id)
-            {
-                if (position != current_model)
-                {
-                    current_model = position;
-                    reload();
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> arg0)
-            {
-            }
-        });
-
-        spinnerSize = (Spinner) findViewById(R.id.spinnerSize);
-        spinnerSize.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> arg0, View arg1, int position, long id)
-            {
-                if (position != current_size)
-                {
-                    current_size = position;
-                    reload();
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> arg0)
-            {
-            }
-        });
-
-        spinnerCPUGPU = (Spinner) findViewById(R.id.spinnerCPUGPU);
-        spinnerCPUGPU.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> arg0, View arg1, int position, long id)
-            {
-                if (position != current_cpugpu)
-                {
-                    current_cpugpu = position;
-                    reload();
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> arg0)
-            {
+            public void onClick(View v) {
+                recognize();
             }
         });
 
         reload();
     }
 
-    private void reload()
-    {
-        boolean ret_init = ppocrv5ncnn.loadModel(getAssets(), current_model, current_size, current_cpugpu);
-        if (!ret_init)
-        {
-            Log.e("MainActivity", "ppocrv5ncnn loadModel failed");
+    private void reload() {
+        boolean ret_init = ppocrv5ncnn.loadModel(getAssets(), 0, 0, 0);
+        if (!ret_init) {
+            Log.e(TAG, "ppocrv5ncnn loadModel failed");
         }
     }
 
+    private void recognize() {
+        Bitmap bitmap = Bitmap.createBitmap(cameraView.getWidth(), cameraView.getHeight(), Bitmap.Config.ARGB_8888);
+        Rect frame = new Rect(
+                (int) (cameraView.getWidth() * 0.05),
+                (int) (cameraView.getHeight() * 0.25),
+                (int) (cameraView.getWidth() * 0.95),
+                (int) (cameraView.getHeight() * 0.75)
+        );
+
+        PixelCopy.request(cameraView, bitmap, new PixelCopy.OnPixelCopyFinishedListener() {
+            @Override
+            public void onPixelCopyFinished(int copyResult) {
+                if (copyResult == PixelCopy.SUCCESS) {
+                    Bitmap croppedBitmap = Bitmap.createBitmap(bitmap, frame.left, frame.top, frame.width(), frame.height());
+                    OcrResult[] results = ppocrv5ncnn.detect(croppedBitmap);
+
+                    if (results != null) {
+                        StringBuilder recognizedTextBuilder = new StringBuilder();
+                        for (OcrResult result : results) {
+                            recognizedTextBuilder.append(result.text).append(" ");
+                        }
+                        String recognizedText = recognizedTextBuilder.toString().trim();
+                        Log.d(TAG, "OCR Result: " + recognizedText);
+
+                        Department bestMatch = RecognitionMatcher.findBestMatch(recognizedText, dbManager);
+
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (bestMatch != null) {
+                                    Intent intent = new Intent(MainActivity.this, DepartmentActivity.class);
+                                    intent.putExtra("departmentId", bestMatch.getId());
+                                    startActivity(intent);
+                                } else {
+                                    new AlertDialog.Builder(MainActivity.this)
+                                            .setTitle("Recognized Text")
+                                            .setMessage(recognizedText)
+                                            .setPositiveButton(android.R.string.ok, null)
+                                            .show();
+                                }
+                            }
+                        });
+                    } else {
+                        Log.d(TAG, "OCR Result: null");
+                    }
+                }
+            }
+        }, new Handler(Looper.getMainLooper()));
+    }
+
     @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height)
-    {
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         ppocrv5ncnn.setOutputWindow(holder.getSurface());
     }
 
     @Override
-    public void surfaceCreated(SurfaceHolder holder)
-    {
+    public void surfaceCreated(SurfaceHolder holder) {
     }
 
     @Override
-    public void surfaceDestroyed(SurfaceHolder holder)
-    {
+    public void surfaceDestroyed(SurfaceHolder holder) {
     }
 
     @Override
-    public void onResume()
-    {
+    public void onResume() {
         super.onResume();
 
-        if (ContextCompat.checkSelfPermission(getApplicationContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_DENIED)
-        {
-            ActivityCompat.requestPermissions(this, new String[] {Manifest.permission.CAMERA}, REQUEST_CAMERA);
+        if (ContextCompat.checkSelfPermission(getApplicationContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_DENIED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA);
         }
 
         ppocrv5ncnn.openCamera(facing);
     }
 
     @Override
-    public void onPause()
-    {
+    public void onPause() {
         super.onPause();
 
         ppocrv5ncnn.closeCamera();
