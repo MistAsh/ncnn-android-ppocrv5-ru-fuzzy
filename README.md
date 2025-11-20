@@ -8,10 +8,6 @@ The key modification in this version is the replacement of the original Chinese 
 
 After recognizing the text, the application performs a fuzzy string matching search against a local SQLite database of department names. This matching is powered by the Jaro-Winkler similarity algorithm to robustly handle minor OCR inaccuracies. If a sufficiently strong match is found, the application displays detailed information about the corresponding department and its staff.
 
-![download](https://img.shields.io/github/downloads/nihui/ncnn-android-ppocrv5/total.svg)
-
-## android apk file download
-https://github.com/nihui/ncnn-android-ppocrv5/releases/latest
 
 ## how to build and run
 ### step1
@@ -37,9 +33,9 @@ https://github.com/nihui/opencv-mobile
 * FPS may be lower in dark environment because of longer camera exposure time
 
 ## screenshot
-![](screenshot0.jpg)
-![](screenshot1.jpg)
-
+![showcase1.jpg](showcase1.jpg)
+![showcase2.jpg](showcase2.jpg)
+![showcase3.jpg](showcase3.jpg)
 ## guidelines for converting PPOCRv5 models
 
 (Note: The project already includes a Cyrillic model. These are the original instructions for converting your own model.)
